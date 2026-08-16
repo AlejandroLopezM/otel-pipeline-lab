@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.db
+.env
+.venv/
+venv/
+benchmark/resultados/
+.terraform/
+*.tfstate
+*.tfstate.*
+.DS_Store

@@ -11,7 +11,7 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       SERVICE_B_URL: http://service-b:8000
-      OTEL_ENABLED: "true"
+      OTEL_ENABLED: "${OTEL_ENABLED:-true}"
       ENVIRONMENT: local
     depends_on:
       - otel-collector
@@ -25,7 +25,7 @@ services:
       - "8002:8000"
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
-      OTEL_ENABLED: "true"
+      OTEL_ENABLED: "${OTEL_ENABLED:-true}"
       ENVIRONMENT: local
     depends_on:
       - otel-collector

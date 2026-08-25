@@ -8,17 +8,17 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "time": {
-    "from": "now-15m",
+    "from": "now-30m",
     "to": "now"
   },
   "panels": [
     {
       "id": 1,
-      "title": "SLI 1 — Disponibilidad (% requests sin 5xx)",
-      "description": "Proporcion de peticiones que no terminan en error de servidor. Calculado sobre el 100% de los spans via connector spanmetrics, no sobre trazas muestreadas.",
+      "title": "SLI 1 — Disponibilidad (% spans sin error)",
+      "description": "Proporcion de spans que no terminan en error. Calculado sobre el 100% de los spans via connector spanmetrics.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -32,7 +32,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(traces_span_metrics_calls_total{status_code!=\"STATUS_CODE_ERROR\"}[2m])) by (service_name)\n/ sum(rate(traces_span_metrics_calls_total[2m])) by (service_name) * 100",
+          "expr": "sum(rate(traces_span_metrics_calls_total{status_code!=\"STATUS_CODE_ERROR\"}[5m])) by (service_name)\n/ sum(rate(traces_span_metrics_calls_total[5m])) by (service_name) * 100",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "datasource": {
@@ -84,7 +84,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(traces_span_metrics_duration_milliseconds_bucket[2m])) by (le, service_name))",
+          "expr": "histogram_quantile(0.95, sum(rate(traces_span_metrics_duration_milliseconds_bucket[5m])) by (le, service_name))",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "datasource": {
@@ -122,7 +122,7 @@
     {
       "id": 3,
       "title": "SLI 3 — Tasa de errores (%)",
-      "description": "Porcentaje de spans que terminan en error. Incluye los pagos rechazados por fondos insuficientes.",
+      "description": "Porcentaje de spans en error. Incluye los pagos rechazados por fondos insuficientes.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -136,7 +136,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(traces_span_metrics_calls_total{status_code=\"STATUS_CODE_ERROR\"}[2m])) by (service_name)\n/ sum(rate(traces_span_metrics_calls_total[2m])) by (service_name) * 100",
+          "expr": "sum(rate(traces_span_metrics_calls_total{status_code=\"STATUS_CODE_ERROR\"}[5m])) by (service_name)\n/ sum(rate(traces_span_metrics_calls_total[5m])) by (service_name) * 100",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "datasource": {
@@ -173,8 +173,8 @@
     },
     {
       "id": 4,
-      "title": "SLI 4 — Throughput (requests por segundo)",
-      "description": "Volumen de peticiones atendidas. Es la senal dorada de trafico.",
+      "title": "SLI 4 — Throughput (spans/s)",
+      "description": "Volumen de operaciones atendidas. Es la senal dorada de trafico.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -188,7 +188,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(traces_span_metrics_calls_total[2m])) by (service_name)",
+          "expr": "sum(rate(traces_span_metrics_calls_total[5m])) by (service_name)",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "datasource": {
@@ -225,8 +225,8 @@
     },
     {
       "id": 5,
-      "title": "CPU del OTel Collector (%)",
-      "description": "Consumo de CPU del propio Collector. El sistema de observabilidad tambien debe ser observable.",
+      "title": "CPU y memoria del OTel Collector",
+      "description": "Consumo del propio Collector. El sistema de observabilidad tambien debe ser observable. El limite del memory_limiter esta en 400 MiB.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -240,9 +240,18 @@
       },
       "targets": [
         {
-          "expr": "rate(process_cpu_seconds_total{job=\"otel-collector-internal\"}[2m]) * 100",
-          "legendFormat": "collector",
+          "expr": "rate(otelcol_process_cpu_seconds_total[5m]) * 100",
+          "legendFormat": "CPU %",
           "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "otelcol_process_memory_rss / 1024 / 1024",
+          "legendFormat": "Memoria RSS (MB)",
+          "refId": "B",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -251,7 +260,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "short",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
@@ -277,8 +286,8 @@
     },
     {
       "id": 6,
-      "title": "Spans del Collector — enviados vs rechazados",
-      "description": "Si los rechazados suben, el memory_limiter esta botando datos y hay que revisar el dimensionamiento.",
+      "title": "Spans del Collector — enviados / rechazados / encolados",
+      "description": "Si los rechazados suben, el memory_limiter esta botando datos. Si los encolados crecen, el exportador no da abasto y la cola se llena hacia el limite de 1000 lotes.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -292,8 +301,8 @@
       },
       "targets": [
         {
-          "expr": "rate(otelcol_exporter_sent_spans_total[2m])",
-          "legendFormat": "enviados · {{exporter}}",
+          "expr": "rate(otelcol_exporter_sent_spans_total[5m])",
+          "legendFormat": "enviados/s · {{exporter}}",
           "refId": "A",
           "datasource": {
             "type": "prometheus",
@@ -301,9 +310,18 @@
           }
         },
         {
-          "expr": "rate(otelcol_processor_dropped_spans_total[2m])",
-          "legendFormat": "rechazados · {{processor}}",
+          "expr": "rate(otelcol_receiver_refused_spans_total[5m])",
+          "legendFormat": "rechazados/s · {{receiver}}",
           "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "otelcol_exporter_queue_size",
+          "legendFormat": "encolados · {{exporter}}",
+          "refId": "C",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -353,7 +371,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(ecommerce_orders_created_total[2m])) * 60",
+          "expr": "sum(rate(ecommerce_orders_created_total[5m])) * 60",
           "legendFormat": "ordenes/min",
           "refId": "A",
           "datasource": {
@@ -391,7 +409,7 @@
     {
       "id": 8,
       "title": "Negocio — Pagos por estado",
-      "description": "Separa el rechazo legitimo de negocio del fallo tecnico.",
+      "description": "Separa el rechazo legitimo de negocio (declined) del fallo tecnico.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -405,7 +423,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(ecommerce_payments_processed_total[2m])) by (ecommerce_payment_status)",
+          "expr": "sum(rate(ecommerce_payments_processed_total[5m])) by (ecommerce_payment_status)",
           "legendFormat": "{{ecommerce_payment_status}}",
           "refId": "A",
           "datasource": {
@@ -443,7 +461,7 @@
     {
       "id": 9,
       "title": "Latencia de base de datos p95 (ms)",
-      "description": "Latencia de las escrituras en la tabla payments.",
+      "description": "Latencia de las escrituras en la tabla payments, instrumentada manualmente en service-b.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -457,8 +475,8 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(ecommerce_db_query_duration_bucket[2m])) by (le))",
-          "legendFormat": "db p95",
+          "expr": "histogram_quantile(0.95, sum(rate(ecommerce_db_query_duration_milliseconds_bucket[5m])) by (le))",
+          "legendFormat": "INSERT payments p95",
           "refId": "A",
           "datasource": {
             "type": "prometheus",

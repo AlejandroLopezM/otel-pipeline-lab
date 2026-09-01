@@ -1,71 +1,52 @@
 # ═══════════════════════════════════════════════════════════════
-# OTel Collector — pipeline de observabilidad end-to-end
-# Recibe de service-a y service-b, procesa y exporta a
-# Jaeger (trazas), Prometheus (metricas) y Loki (logs).
-#
-# Los exporters de GCP y AWS estan declarados y comentados;
-# se activan cambiando el pipeline segun la nube de despliegue.
+# OTel Collector — Laboratorio integrador
+# 3 servicios · 3 pilares · exportadores multicloud declarados
 # ═══════════════════════════════════════════════════════════════
 
 receivers:
-  # Puerta de entrada principal. Escucha en dos puertos porque
-  # servidores y navegadores hablan protocolos distintos.
   otlp:
     protocols:
-      grpc:
-        endpoint: 0.0.0.0:4317   # binario, Protocol Buffers — backend
-      http:
-        endpoint: 0.0.0.0:4318   # JSON — unico que entiende un navegador
-
-  # Modo pull: va a buscar metricas en lugar de recibirlas
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
   prometheus:
     config:
       scrape_configs:
         - job_name: 'otel-collector-interno'
-          scrape_interval: 15s
+          scrape_interval: 10s
           static_configs:
             - targets: ['localhost:8888']
-
-  # Metricas del sistema operativo, sin instrumentar codigo
   hostmetrics:
     collection_interval: 30s
-    scrapers:
-      cpu:
-      memory:
-      disk:
-      network:
+    scrapers: { cpu: , memory: , disk: , network: }
 
 processors:
-  # ── 1 · PRIMERO SIEMPRE ──
-  # Un colector caido es invisible: nadie se entera y se pierde
-  # el 100 % de la telemetria. Rechazar de forma controlada
-  # devuelve error al SDK, que reintenta despues.
+  # 1 · Primero siempre: un colector caido es invisible
   memory_limiter:
     check_interval: 1s
-    limit_mib: 400
-    spike_limit_mib: 100
+    limit_mib: 512
+    spike_limit_mib: 128
 
-  # ── 2 · Enriquecimiento de entorno ──
+  # 2 · Enriquecimiento de entorno
   resource:
     attributes:
-      - key: deployment.environment.name
-        value: local
-        action: upsert
-      - key: service.namespace
-        value: ecommerce
-        action: upsert
+      - { key: deployment.environment.name, value: production, action: upsert }
+      - { key: service.namespace, value: ecommerce, action: upsert }
 
-  # ── 3 · Deteccion automatica de metadatos de infraestructura ──
-  # Evita configurar manualmente el project_id de GCP o la task de ECS
+  # 3 · Deteccion automatica de metadatos de infraestructura
   resourcedetection:
     detectors: [env, system]
     # En GCP: [env, gcp, system]   En AWS: [env, ecs, ec2, system]
     timeout: 5s
     override: false
 
-  # ── 4 · Descarta el ruido de los health checks ──
-  # Kubernetes golpea /healthz constantemente contra cada replica:
-  # es almacenamiento sin valor diagnostico.
+  # 4 · Marca los spans generados durante un experimento de caos
+  attributes/chaos:
+    actions:
+      - action: insert
+        key: chaos.experiment.active
+        value: ${env:CHAOS_EXPERIMENT_ACTIVE}
+
+  # 5 · Descarta el ruido de los health checks
   filter/health:
     error_mode: ignore
     traces:
@@ -73,101 +54,72 @@ processors:
         - 'attributes["url.path"] == "/healthz"'
         - 'attributes["http.route"] == "/healthz"'
 
-  # ── 5 · Derivar metricas RED desde el 100 % de los spans ──
-  # Se conecta ANTES del sampling para que los SLIs no queden sesgados.
-  # ── 6 · Agrupar antes de exportar ──
-  # Es una de las dos optimizaciones que bajan el overhead
-  # del rango del 42 % al 3,5 %.
+  # 6 · Agrupa antes de exportar
   batch:
     send_batch_size: 1024
     timeout: 5s
 
 connectors:
-  # Convierte spans en metricas de latencia, trafico y errores.
-  # Alimentado por el flujo completo, sin muestrear.
+  # Deriva metricas RED del 100 % de los spans, antes de cualquier muestreo
   spanmetrics:
     histogram:
       explicit:
-        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s]
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 5s]
     dimensions:
       - name: http.request.method
       - name: http.response.status_code
-      - name: service.version
-    metrics_flush_interval: 15s
+      - name: db.system.name
+      - name: db.operation.name
+    metrics_flush_interval: 10s
 
 exporters:
-  # ── Trazas ──
   otlp/jaeger:
     endpoint: jaeger:4317
-    tls:
-      insecure: true
-
-  # ── Metricas ──
+    tls: { insecure: true }
   prometheus:
     endpoint: 0.0.0.0:8889
-    resource_to_telemetry_conversion:
-      enabled: true
-
-  # ── Logs ──
+    resource_to_telemetry_conversion: { enabled: true }
   otlphttp/loki:
     endpoint: http://loki:3100/otlp
-
   debug:
     verbosity: basic
 
-  # ── GCP (activar al desplegar en Cloud Run o GKE) ──
+  # ── GCP (activar con credenciales) ──
   # googlecloud:
   #   project: ${GCP_PROJECT_ID}
-  #   log:
-  #     default_log_name: otel-collector
+  #   log: { default_log_name: otel-integrador }
   # googlemanagedprometheus:
   #   project: ${GCP_PROJECT_ID}
 
-  # ── AWS (activar al desplegar en ECS Fargate) ──
+  # ── AWS (activar con credenciales) ──
   # awsxray:
   #   region: ${AWS_REGION}
-  #   index_all_attributes: false
   # awsemf:
   #   region: ${AWS_REGION}
-  #   namespace: ECommerce/OTel
-  #   log_group_name: /aws/otel/ecommerce
+  #   namespace: ECommerce/Integrador
 
 extensions:
-  health_check:
-    endpoint: 0.0.0.0:13133
-  pprof:
-    endpoint: 0.0.0.0:1777
-  zpages:
-    endpoint: 0.0.0.0:55679
+  health_check: { endpoint: 0.0.0.0:13133 }
+  pprof: { endpoint: 0.0.0.0:1777 }
 
 service:
-  extensions: [health_check, pprof, zpages]
-
+  extensions: [health_check, pprof]
   telemetry:
     metrics:
       readers:
         - pull:
             exporter:
-              prometheus:
-                host: 0.0.0.0
-                port: 8888
-
+              prometheus: { host: 0.0.0.0, port: 8888 }
   pipelines:
-    # Las trazas alimentan a Jaeger y tambien al connector spanmetrics
     traces:
       receivers: [otlp]
       processors: [memory_limiter, resource, resourcedetection, filter/health, batch]
       exporters: [otlp/jaeger, spanmetrics]
-      # En GCP anadir: googlecloud    En AWS anadir: awsxray
-
     metrics:
       receivers: [otlp, prometheus, hostmetrics, spanmetrics]
       processors: [memory_limiter, resource, resourcedetection, batch]
       exporters: [prometheus]
-      # En GCP: googlemanagedprometheus   En AWS: awsemf
-
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
       exporters: [otlphttp/loki]
-      # En GCP: googlecloud   En AWS: awsemf

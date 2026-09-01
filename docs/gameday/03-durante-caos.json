@@ -1,0 +1,11 @@
+﻿{
+    "fase":  "BAJO CAOS",
+    "peticiones":  40,
+    "p50_ms":  478.7,
+    "p95_ms":  515.5,
+    "p99_ms":  759.5,
+    "min_ms":  428.9,
+    "max_ms":  759.5,
+    "errores":  0,
+    "timestamp":  "2026-08-30 16:46:44"
+}

@@ -7,7 +7,7 @@ FROM python:3.12-slim
 RUN groupadd -r otel && useradd -r -g otel otel
 WORKDIR /app
 COPY --from=builder /root/.local /home/otel/.local
-COPY main.py .
+COPY main.py security_module.py ./
 RUN chown -R otel:otel /app
 ENV PATH=/home/otel/.local/bin:$PATH \
     PYTHONUNBUFFERED=1

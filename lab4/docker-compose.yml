@@ -1,0 +1,145 @@
+services:
+
+  # ═══════════════════════════════════════════════
+  # Capa de aplicacion — 3 microservicios
+  # ═══════════════════════════════════════════════
+  service-a:
+    build: ./service-a
+    container_name: service-a
+    ports:
+      - "8001:8000"
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      SERVICE_B_URL: http://service-b:8000
+      DATA_SERVICE_URL: http://data-service:8000
+      OTEL_ENABLED: "${OTEL_ENABLED:-true}"
+      ENVIRONMENT: production
+    depends_on: [otel-collector, service-b]
+    networks: [otel-net]
+
+  service-b:
+    build: ./service-b
+    container_name: service-b
+    ports:
+      - "8002:8000"
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_ENABLED: "${OTEL_ENABLED:-true}"
+      ENVIRONMENT: production
+    depends_on: [otel-collector]
+    networks: [otel-net]
+
+  # ── Tercer microservicio del laboratorio integrador ──
+  data-service:
+    build: ./data-service
+    container_name: data-service
+    ports:
+      - "8003:8000"
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_ENABLED: "${OTEL_ENABLED:-true}"
+      ENVIRONMENT: production
+      DB_HOST: postgres
+      DB_NAME: ecommerce
+      DB_USER: otel
+      DB_PASSWORD: otel2026
+      # Variable de inyeccion de fallo del Experimento 2
+      CHAOS_ERROR_RATE: "${CHAOS_ERROR_RATE:-0}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    networks: [otel-net]
+
+  # ═══════════════════════════════════════════════
+  # Persistencia
+  # ═══════════════════════════════════════════════
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_DB: ecommerce
+      POSTGRES_USER: otel
+      POSTGRES_PASSWORD: otel2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U otel -d ecommerce"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [otel-net]
+
+  # ═══════════════════════════════════════════════
+  # Pipeline de observabilidad
+  # ═══════════════════════════════════════════════
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./collector/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+      - "8888:8888"
+      - "13133:13133"
+    networks: [otel-net]
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+    networks: [otel-net]
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alert-rules.yml:/etc/prometheus/rules/alert-rules.yml:ro
+    ports:
+      - "9090:9090"
+    networks: [otel-net]
+
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    networks: [otel-net]
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: otel2026
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on: [prometheus, loki, jaeger]
+    networks: [otel-net]
+
+volumes:
+  pgdata:
+
+networks:
+  otel-net:
+    driver: bridge

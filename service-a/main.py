@@ -211,3 +211,13 @@ def list_orders():
         time.sleep(random.uniform(0.002, 0.01))
         logger.info("Listado de ordenes consultado")
     return {"orders": [{"id": i, "status": "confirmed"} for i in range(1, 6)]}
+
+
+# Modulo C - Golden Signals de Seguridad
+from security_module import router as security_router
+app.include_router(security_router)
+
+
+# Modulo C - Golden Signals de Seguridad
+from security_module import router as security_router
+app.include_router(security_router)

@@ -1,0 +1,11 @@
+﻿{
+    "fase":  "ESTADO ESTABLE",
+    "peticiones":  40,
+    "p50_ms":  67.9,
+    "p95_ms":  88.7,
+    "p99_ms":  90,
+    "min_ms":  48.8,
+    "max_ms":  90,
+    "errores":  0,
+    "timestamp":  "2026-08-30 16:46:19"
+}

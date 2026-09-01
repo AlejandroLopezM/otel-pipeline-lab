@@ -1,0 +1,35 @@
+﻿[
+    {
+        "fase":  "ESTADO ESTABLE",
+        "peticiones":  40,
+        "p50_ms":  67.9,
+        "p95_ms":  88.7,
+        "p99_ms":  90,
+        "min_ms":  48.8,
+        "max_ms":  90,
+        "errores":  0,
+        "timestamp":  "2026-08-30 16:46:19"
+    },
+    {
+        "fase":  "BAJO CAOS",
+        "peticiones":  40,
+        "p50_ms":  478.7,
+        "p95_ms":  515.5,
+        "p99_ms":  759.5,
+        "min_ms":  428.9,
+        "max_ms":  759.5,
+        "errores":  0,
+        "timestamp":  "2026-08-30 16:46:44"
+    },
+    {
+        "fase":  "POST-RECUPERACION",
+        "peticiones":  40,
+        "p50_ms":  73.5,
+        "p95_ms":  95.7,
+        "p99_ms":  101.7,
+        "min_ms":  46.1,
+        "max_ms":  101.7,
+        "errores":  0,
+        "timestamp":  "2026-08-30 16:46:57"
+    }
+]

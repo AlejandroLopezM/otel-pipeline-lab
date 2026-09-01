@@ -1,0 +1,11 @@
+﻿{
+    "fase":  "POST-RECUPERACION",
+    "peticiones":  40,
+    "p50_ms":  73.5,
+    "p95_ms":  95.7,
+    "p99_ms":  101.7,
+    "min_ms":  46.1,
+    "max_ms":  101.7,
+    "errores":  0,
+    "timestamp":  "2026-08-30 16:46:57"
+}

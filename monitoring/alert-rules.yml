@@ -1,0 +1,181 @@
+# ═══════════════════════════════════════════════════════════════
+#  Reglas AIOps — Modulo B del laboratorio integrador
+#
+#  Contiene dos familias de reglas que se evaluan en paralelo sobre
+#  los mismos datos, con el fin de medir cuantitativamente la
+#  reduccion de ruido del enfoque dinamico frente al estatico.
+# ═══════════════════════════════════════════════════════════════
+
+groups:
+
+  # ─────────────────────────────────────────────────────────────
+  # 1 · Series derivadas: baseline y desviacion estandar
+  # ─────────────────────────────────────────────────────────────
+  - name: aiops.baseline
+    interval: 10s
+    rules:
+
+      # Tasa de error observada por servicio
+      - record: svc:error_rate:current
+        expr: |
+          sum(rate(traces_span_metrics_calls_total{status_code="STATUS_CODE_ERROR"}[2m])) by (service_name)
+          / clamp_min(sum(rate(traces_span_metrics_calls_total[2m])) by (service_name), 0.001)
+
+      # Baseline movil de 1 hora
+      - record: svc:error_rate:baseline_1h
+        expr: avg_over_time(svc:error_rate:current[1h:30s])
+
+      # Desviacion estandar movil — define el ancho de la banda normal
+      - record: svc:error_rate:stddev_1h
+        expr: stddev_over_time(svc:error_rate:current[1h:30s])
+
+      # Latencia p99 actual por servicio
+      - record: svc:latency_p99:current
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(traces_span_metrics_duration_milliseconds_bucket[2m])) by (le, service_name))
+
+      # Latencia p95 actual por servicio
+      - record: svc:latency_p95:current
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(traces_span_metrics_duration_milliseconds_bucket[2m])) by (le, service_name))
+
+      # Umbral dinamico: baseline mas dos desviaciones estandar
+      - record: svc:error_rate:umbral_dinamico
+        expr: svc:error_rate:baseline_1h + (2 * svc:error_rate:stddev_1h)
+
+  # ─────────────────────────────────────────────────────────────
+  # 2 · Alertas AIOps — deteccion correlacionada
+  # ─────────────────────────────────────────────────────────────
+  - name: aiops.deteccion_correlacionada
+    interval: 10s
+    rules:
+
+      # ── LA REGLA CENTRAL DEL MODULO B ──
+      # Solo alerta cuando se cumplen AMBAS condiciones a la vez:
+      # anomalia estadistica en errores Y degradacion real de latencia.
+      - alert: AIOpsCorrelatedAnomaly
+        expr: |
+          (
+            svc:error_rate:current > svc:error_rate:umbral_dinamico
+            and
+            svc:latency_p99:current > 250
+          )
+        for: 30s
+        labels:
+          severity: warning
+          deteccion: dinamica
+          correlacion: "error_rate+latencia"
+        annotations:
+          resumen: "Anomalia correlacionada en {{ $labels.service_name }}"
+          detalle: >-
+            La tasa de error supera el baseline mas dos desviaciones estandar
+            Y ademas el percentil 99 de latencia excede los 250 ms.
+            Las dos condiciones simultaneas descartan el ruido de un pico aislado.
+          accion: "Buscar el trace_id en Jaeger y revisar el span de mayor duracion"
+          runbook: "https://github.com/AlejandroLopezM/otel-pipeline-lab/blob/main/docs/runbooks.md"
+
+      # ── Deteccion de latencia durante experimentos de caos ──
+      - alert: ChaosLatencyDetected
+        expr: svc:latency_p95:current > 500
+        for: 30s
+        labels:
+          severity: warning
+          deteccion: dinamica
+          sli: latencia
+        annotations:
+          resumen: "SLO de latencia p95 violado en {{ $labels.service_name }}"
+          detalle: "p95 actual {{ $value | printf \"%.0f\" }} ms sobre un SLO de 500 ms"
+
+      # ── Burn rate critico del error budget ──
+      # 14,4x es la velocidad que agota el presupuesto mensual en dos dias
+      - alert: HighBurnRate_PAGE
+        expr: (svc:error_rate:current / 0.005) > 14.4
+        for: 0m
+        labels:
+          severity: critical
+          page: "true"
+          sli: error_budget
+        annotations:
+          resumen: "Burn rate critico en {{ $labels.service_name }}"
+          detalle: >-
+            El error budget se consume a {{ $value | printf "%.1f" }} veces
+            la velocidad sostenible. A este ritmo el presupuesto mensual
+            se agota en menos de dos dias.
+
+  # ─────────────────────────────────────────────────────────────
+  # 3 · Alertas con umbral ESTATICO — grupo de control
+  #     No estan pensadas para operar, sino para medir cuanto ruido
+  #     generarian frente al enfoque dinamico sobre los mismos datos.
+  # ─────────────────────────────────────────────────────────────
+  - name: control.umbrales_estaticos
+    interval: 10s
+    rules:
+
+      - alert: StaticErrorRateHigh
+        expr: svc:error_rate:current > 0.003
+        for: 30s
+        labels:
+          severity: warning
+          deteccion: estatica
+        annotations:
+          resumen: "[CONTROL] Tasa de error sobre umbral fijo de 0,3 %"
+
+      - alert: StaticLatencyHigh
+        expr: svc:latency_p99:current > 100
+        for: 30s
+        labels:
+          severity: warning
+          deteccion: estatica
+        annotations:
+          resumen: "[CONTROL] Latencia p99 sobre umbral fijo de 100 ms"
+
+  # ─────────────────────────────────────────────────────────────
+  # 4 · Golden Signals de Seguridad — Modulo C
+  # ─────────────────────────────────────────────────────────────
+  - name: security.golden_signals
+    interval: 15s
+    rules:
+
+      - record: security:auth_failures:rate5m
+        expr: sum(rate(security_auth_attempts_total{result="failure"}[5m])) by (service_name)
+
+      - record: security:auth_failure_ratio
+        expr: |
+          sum(rate(security_auth_attempts_total{result="failure"}[5m]))
+          / clamp_min(sum(rate(security_auth_attempts_total[5m])), 0.001)
+
+      # Trafico este-oeste: comunicacion entre servicios internos
+      - record: network:traffic_east_west:rate
+        expr: sum(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_CLIENT"}[5m]))
+
+      # Trafico norte-sur: peticiones que entran desde fuera
+      - record: network:traffic_north_south:rate
+        expr: sum(rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[5m]))
+
+      - alert: PosibleFuerzaBruta
+        expr: security:auth_failures:rate5m > 0.5
+        for: 1m
+        labels:
+          severity: critical
+          dominio: seguridad
+        annotations:
+          resumen: "Tasa elevada de autenticaciones fallidas"
+          detalle: >-
+            {{ $value | printf "%.2f" }} fallos por segundo sostenidos.
+            Patron compatible con un intento de fuerza bruta.
+
+      - alert: TraficoEsteOesteAnomalo
+        expr: |
+          network:traffic_east_west:rate
+          > (avg_over_time(network:traffic_east_west:rate[1h:1m]) * 3)
+        for: 2m
+        labels:
+          severity: warning
+          dominio: seguridad
+        annotations:
+          resumen: "Trafico este-oeste tres veces sobre su media horaria"
+          detalle: >-
+            Un incremento subito de comunicacion entre servicios internos
+            puede indicar movimiento lateral o un bucle de reintentos.
